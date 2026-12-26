@@ -14,11 +14,11 @@ nav{display:flex;align-items:center;justify-content:space-between;font-size:18px
 #cal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
 .m{background:#d42027;color:#fff;padding:5px 3px;font:700 12px monospace}
 .d{display:block;width:100%;text-align:left;min-height:28px;padding:0 3px;font:700 12px monospace;white-space:pre;overflow:hidden}
-dialog{background:var(--bg);color:var(--fg);border:1px solid #888;border-radius:12px;min-width:230px;padding:10px;text-align:center}
+dialog{max-height:85vh;overflow:auto;background:var(--bg);color:var(--fg);border:1px solid #888;border-radius:12px;min-width:230px;padding:10px;text-align:center}
 dialog button{display:block;width:100%}
 dialog::backdrop{background:#0008}
 </style></head><body>
-<header><span id="titre"></span><button id="menu" aria-label="Menu">⋮</button></header>
+<header><span id="titre"></span><span><button id="auj">Aujourd’hui</button><button id="menu" aria-label="Menu">⋮</button></span></header>
 <nav><button id="prev" aria-label="Précédent">◀</button><span id="head"></span><button id="next" aria-label="Suivant">▶</button></nav>
 <main id="cal"></main><dialog id="dlg"></dialog>
 <script>
@@ -26,7 +26,7 @@ const M=['JANV','FÉV','MARS','AVR','MAI','JUIN','JUIL','AOÛT','SEPT','OCT','NO
 CYCLE=['MATIN','MATIN','SOIR','SOIR','NUIT','NUIT','','','',''],EQ=[3,1,9,7,5],
 TINT={MATIN:'#b3e5fc',SOIR:'#ffcc80',NUIT:'#d1c4e9',CP:'#fff176',MALADIE:'#f8bbd0','FORM.':'#c8e6c9',REPOS:'#e0e0e0'},
 CHOIX=[['Matin','MATIN'],['Soir','SOIR'],['Nuit','NUIT'],['CP','CP'],['Maladie','MALADIE'],['Formation','FORM.'],['Repos','REPOS'],['Planning normal',null]];
-let S={k:9,dark:false,o:{}};
+let S={k:9,dark:false,o:{},n:{}};
 try{Object.assign(S,JSON.parse(localStorage.getItem('calrw'))||{})}catch(e){}
 const save=()=>{try{localStorage.setItem('calrw',JSON.stringify(S))}catch(e){}};
 const $=i=>document.getElementById(i),now=new Date();
@@ -38,6 +38,21 @@ if(['1/0','1/4','8/4','14/6','15/7','1/10','11/10','25/11'].includes(d+'/'+mo))r
 return [1,39,50].includes((t-paques(x.getUTCFullYear()))/864e5)}
 function el(tag,cls,text){const e=document.createElement(tag);e.className=cls;e.textContent=text;return e}
 function ouvrir(titre,items){const d=$('dlg');d.replaceChildren(el('b','',titre),...items.map(([t,f])=>{const b=el('button','',t);b.onclick=()=>{d.close();f&&f()};return b}));d.showModal()}
+function compter(a,lim){let n=0;for(let t=utc(a,0,1);t<=Math.min(lim,utc(a,11,31));t+=864e5){const x=new Date(t),mo=x.getUTCMonth(),d=x.getUTCDate();if(['1/0','1/4','25/11'].includes(d+'/'+mo))continue;
+const v=S.o[S.k+'_'+a+'-'+mo+'-'+d]??CYCLE[(((t-utc(2001,0,1))/864e5+1+S.k)%10+10)%10];if(['MATIN','SOIR','NUIT','FORM.'].includes(v))n++}return n}
+function type(a,w){let c=0;for(let t=utc(a,0,1);t<=utc(a,11,31);t+=864e5){const x=new Date(t),mo=x.getUTCMonth(),d=x.getUTCDate();if(['1/0','1/4','25/11'].includes(d+'/'+mo))continue;
+if((S.o[S.k+'_'+a+'-'+mo+'-'+d]??CYCLE[(((t-utc(2001,0,1))/864e5+1+S.k)%10+10)%10])===w)c++}return c}
+function note(key){zone('Note (vide pour effacer)',S.n[key]||'','OK',v=>{v=v.replace(/\s+/g,' ').trim();if(v)S.n[key]=v;else delete S.n[key];save();draw()})}
+function jours(a=now.getFullYear()){const l=[['Année '+(a-1)+' : '+compter(a-1,utc(a-1,11,31))]];
+if(a===now.getFullYear())l.push(['Année '+a+', à ce jour : '+compter(a,utc(a,now.getMonth(),now.getDate()))]);
+l.push(['Année '+a+' : '+compter(a,utc(a,11,31))],['Détail '+a],...[['Matins','MATIN'],['Soirs','SOIR'],['Nuits','NUIT'],['Formation','FORM.'],['CP','CP'],['Maladie','MALADIE']].map(([n,w])=>[n+' : '+type(a,w)]),['◀ Année',()=>jours(a-1)],['Année ▶',()=>jours(a+1)],['OK']);ouvrir('Jours travaillés',l)}
+function zone(titre,texte,label,f){ouvrir(titre,[[label,()=>f(t.value)],['Fermer']]);const t=document.createElement('textarea');t.rows=6;t.style.width='100%';t.value=texte;$('dlg').firstChild.after(t)}
+function sauver(){const t=['CALRW1;'+S.k,...Object.entries(S.o).map(([k,v])=>k+'='+v),...Object.entries(S.n).map(([k,v])=>'n'+k+'='+v)].join('\n');
+const copie=()=>zone('Copiez ce texte et gardez-le',t,'Copier',v=>navigator.clipboard&&navigator.clipboard.writeText(v).catch(()=>{}));
+if(navigator.share)navigator.share({title:'Sauvegarde CalRW',text:t}).catch(e=>{if(e.name!=='AbortError')copie()});else copie()}
+function restaurer(){zone('Restaurer (remplace les dates)','','Restaurer',v=>{const L=v.split('\n').map(x=>x.trim()),e=L.find(x=>/^CALRW1;\d$/.test(x));
+if(!e)return ouvrir('Sauvegarde non reconnue : rien n’a été modifié',[['OK']]);
+S.k=+e[7];S.o={};S.n={};for(const x of L){const q=x.match(/^n(\d_\d{4}-\d{1,2}-\d{1,2})=(.+)$/);if(q)S.n[q[1]]=q[2];const r=x.match(/^(\d_\d{4}-\d{1,2}-\d{1,2})=(MATIN|SOIR|NUIT|CP|MALADIE|FORM\.|REPOS)$/);if(r)S.o[r[1]]=r[2]}save();draw();ouvrir('Dates restaurées',[['OK']])})}
 function draw(){
 document.documentElement.classList.toggle('dark',S.dark);
 let t='CalRW';EQ.forEach((v,i)=>{if(S.k===v)t+=' - Equipe '+(i+1);if(S.k===v-1)t+=' - Equipe '+(i+1)+' B'});
@@ -46,19 +61,20 @@ $('cal').replaceChildren(...[0,1,2].map(c=>{const mo=m+c,col=el('div','','');col
 for(let d=1,max=new Date(utc(y,mo+1,0)).getUTCDate();d<=max;d++){
 const t=utc(y,mo,d),n=(t-utc(2001,0,1))/864e5+1,key=S.k+'_'+y+'-'+mo+'-'+d,o=S.o[key];
 const today=y===now.getFullYear()&&mo===now.getMonth()&&d===now.getDate();
-const b=el('button','d',String(d).padStart(2)+' '+J[new Date(t).getUTCDay()]+' '+(o??CYCLE[((n+S.k)%10+10)%10]));
+const b=el('button','d',String(d).padStart(2)+' '+J[new Date(t).getUTCDay()]+' '+(o??CYCLE[((n+S.k)%10+10)%10])+(S.n[key]?' *':''));
 const red=rouge(t);
 b.style.background=o?TINT[o]:today?'var(--today)':'var(--bg)';
 b.style.color=red?'#f00':o?'#000':today?'var(--blue)':'var(--fg)';
-b.onclick=()=>ouvrir(d+' '+M[mo]+' '+y,CHOIX.map(([l,v])=>[l,()=>{if(v)S.o[key]=v;else delete S.o[key];save();draw()}]));
+b.onclick=()=>ouvrir(d+' '+M[mo]+' '+y+(S.n[key]?' : '+S.n[key]:''),[['Note…',()=>note(key)]].concat(CHOIX.map(([l,v])=>[l,()=>{if(v)S.o[key]=v;else delete S.o[key];save();draw()}])));
 col.append(b)}
 return col}))}
 function move(s){m+=s;if(m<0){m+=12;y--}if(m>11){m-=12;y++}draw()}
+$('auj').onclick=()=>{y=now.getFullYear();m=now.getMonth()-now.getMonth()%3;draw()};
 $('prev').onclick=()=>move(-3);$('next').onclick=()=>move(3);
 let x0,y0;const c=$('cal');
 c.addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
 c.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;if(Math.abs(dx)>80&&Math.abs(dx)>2*Math.abs(dy))move(dx>0?-3:3)});
 const equipes=()=>ouvrir('Choix équipe',EQ.flatMap((v,i)=>[['Equipe '+(i+1),()=>{S.k=v;save();draw()}],['Equipe '+(i+1)+' décalée (B)',()=>{S.k=v-1;save();draw()}]]));
-$('menu').onclick=()=>ouvrir('Menu',[['Choix équipe',equipes],['Thème sombre AMOLED'+(S.dark?' ✓':''),()=>{S.dark=!S.dark;save();draw()}],['À propos',()=>ouvrir('CalRW — Copyright 2026 — Kevin JARDIM',[['Ok']])],['Fermer']]);
+$('menu').onclick=()=>ouvrir('Menu',[['Choix équipe',equipes],['Thème sombre AMOLED'+(S.dark?' ✓':''),()=>{S.dark=!S.dark;save();draw()}],['Nombre de jours travaillés',()=>jours()],['Sauvegarder mes dates',sauver],['Restaurer mes dates',restaurer],['À propos',()=>ouvrir('CalRW — Copyright 2026 — Kevin JARDIM',[['Ok']])],['Fermer']]);
 draw();
 </script></body></html>
